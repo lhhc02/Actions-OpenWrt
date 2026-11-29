@@ -1,0 +1,36 @@
+{
+	"model": {
+		"id": "SD-R3010",
+		"name": "SAIDA SD-R3010",
+		"devid": "SAIDA-SD-R3010",
+		"product": "ROUTE",
+		"network_model": "route",
+		"hw": "mt7981",
+		"host": "lan",
+		"guest": "lan2",
+		"wl": {
+			"en": 1,
+			"band": ["2g", "5g"],
+			"5gproto": "11ax"
+		}
+	},
+	"ports": [
+		{
+			"ifname": "eth0",
+			"type": "switch",
+			"device": "switch0",
+			"outer_ports": [
+				{ "num": 0 },
+				{ "num": 1 },
+				{ "num": 2 },
+				{ "num": 3 }
+			],
+			"inner_port": 6
+		},
+		{
+			"ifname": "eth1",
+			"type": "wan",
+			"device": "eth1"
+		}
+	]
+}

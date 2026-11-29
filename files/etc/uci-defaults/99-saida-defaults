@@ -1,0 +1,72 @@
+#!/bin/sh
+# SAIDA SD-R3010 - OpenWrt by lhhc_02
+# 首次启动默认配置：/etc/uci-defaults/*.sh 执行成功后会自动删除
+# 由 workflow 的 files/ 目录注入；diy-part2.sh 会强制 chmod +x
+#
+# 需求对照：
+#   1) 登录横幅      SAIDA SD-R3010 - OpenWrt by lhhc_02
+#   2) 版本描述      SAIDA SD-R3010 - OpenWrt by lhhc_02 (ubootmod)
+#   3) 主机名/时区   SD-R3010 / CST-8 / Asia/Shanghai
+#   4) LuCI 主题     Argon + 中文
+#   5) WiFi          双频开放 SSID：SD-R3010-2.4G / SD-R3010-5G
+
+# ---- 1) 登录横幅（不带 ubootmod 后缀）----
+cat > /etc/banner <<'EOF'
+SAIDA SD-R3010 - OpenWrt by lhhc_02
+EOF
+
+# ---- 2) 版本描述（带 (ubootmod) 后缀）----
+DESC="SAIDA SD-R3010 - OpenWrt by lhhc_02 (ubootmod)"
+if [ -f /etc/openwrt_release ]; then
+    if grep -q '^DISTRIB_DESCRIPTION=' /etc/openwrt_release; then
+        sed -i "s|^DISTRIB_DESCRIPTION=.*|DISTRIB_DESCRIPTION='$DESC'|" /etc/openwrt_release
+    else
+        echo "DISTRIB_DESCRIPTION='$DESC'" >> /etc/openwrt_release
+    fi
+fi
+
+# ---- 3) 主机名 / 时区 ----
+uci -q batch <<'EOF'
+set system.@system[0].hostname='SD-R3010'
+set system.@system[0].timezone='CST-8'
+set system.@system[0].zonename='Asia/Shanghai'
+commit system
+EOF
+echo 'SD-R3010' > /proc/sys/kernel/hostname
+
+# ---- 4) LuCI 默认主题 Argon + 中文 ----
+if uci -q get luci.main >/dev/null 2>&1; then
+    uci -q set luci.main.mediaurlbase='/luci-static/argon'
+    uci -q set luci.main.lang='zh_cn'
+    uci -q commit luci
+else
+    mkdir -p /etc/config
+    cat > /etc/config/luci <<'EOF'
+config core 'main'
+	option lang 'zh_cn'
+	option mediaurlbase '/luci-static/argon'
+	option resourcebase '/luci-static/resources'
+EOF
+fi
+
+# ---- 5) WiFi 双频段 SSID，开放无密码 ----
+# 首次启动若尚未生成无线配置，先生成
+uci -q get wireless.radio0 >/dev/null 2>&1 || wifi config
+uci -q batch <<'EOF'
+set wireless.radio0.disabled='0'
+set wireless.default_radio0.ssid='SD-R3010-2.4G'
+set wireless.default_radio0.encryption='none'
+set wireless.default_radio0.network='lan'
+set wireless.radio1.disabled='0'
+set wireless.default_radio1.ssid='SD-R3010-5G'
+set wireless.default_radio1.encryption='none'
+set wireless.default_radio1.network='lan'
+commit wireless
+EOF
+# 单独删除可能残留的 key（不存在时不报错，也不影响上面的 batch 结果）
+uci -q delete wireless.default_radio0.key
+uci -q delete wireless.default_radio1.key
+uci -q commit wireless
+wifi reload
+
+exit 0
