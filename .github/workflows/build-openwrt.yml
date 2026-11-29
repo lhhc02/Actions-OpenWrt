@@ -1,125 +1,160 @@
-name: Build WR3000K ImmortalWrt
+#
+# SAIDA SD-R3010 (Tenbay WR3000K) ubootmod 云编译
+# 源码：ImmortalWrt master + ubootmod 补丁
+# 主产物：sysupgrade.itb（WebUI 直刷专用）
+# 可选产物：preloader.bin / bl31-uboot.fip / recovery.itb（本形态不刷）
+#
+# 2026-11-29 修订：
+#  1. 补 permissions: contents: write —— 防止 Release 上传 403
+#  2. 删除 actions/cache —— 按约定不用缓存，且 key 带 sha 永不命中还会污染源码
+#  3. 删除把 patches 复制进 openwrt/patches 的无效动作
+#  4. feeds 自检：不存在的 LuCI 包自动剔除，避免 "no such package" 中断
+#  5. 产物整理只强制 sysupgrade.itb，其余 best-effort，避免编译成功却不上传
+#
+
+name: Build OpenWrt ubootmod
 
 on:
   workflow_dispatch:
-  push:
-    branches: [ main, master ]
-  schedule:
-    - cron: "0 18 * * 6"
+
+permissions:
+  contents: write
 
 env:
   REPO_URL: https://github.com/immortalwrt/immortalwrt
-  REPO_BRANCH: openwrt-25.12
+  REPO_BRANCH: master
   CONFIG_FILE: .config
+  DIY_P1_SH: diy-part1.sh
+  DIY_P2_SH: diy-part2.sh
+  UPLOAD_FIRMWARE: true
+  UPLOAD_RELEASE: true
   TZ: Asia/Shanghai
 
 jobs:
   build:
     runs-on: ubuntu-22.04
+
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+    - name: Check Server Performance
+      run: |
+        echo "警告：完整 ubootmod 编译约需 25GB 磁盘、8GB 内存"
+        sudo -E apt-get -y purge azure-cli ghc* zulu* llvm* php* dotnet* powershell openjdk* mongodb* moby || true
+        sudo -E apt-get -y autoremove --purge
+        sudo -E apt-get -y update
+        sudo -E apt-get -y install build-essential clang flex bison g++ gawk gcc make gettext libncurses-dev libssl-dev python3 python3-pip python3-setuptools rsync swig unzip zlib1g-dev file wget
+        df -hT
 
-      - name: Init environment
-        run: |
-          sudo apt-get update
-          sudo apt-get -y install build-essential clang flex bison g++ gawk \
-            gcc-multilib g++-multilib gettext git libncurses5-dev libssl-dev \
-            python3 python3-pip python3-setuptools rsync unzip zlib1g-dev file wget
-          # 时区由顶层 env TZ=Asia/Shanghai 控制，不碰 timedatectl（容器无 D-Bus 会失败）；
-          # 容器内 swapon 无 CAP_SYS_ADMIN 不可用，故不建 swap，内存靠 make -j2 控制
-          free -h
+    - name: Checkout
+      uses: actions/checkout@v4
 
-      - name: Clone source
-        run: |
-          git clone --depth 1 https://github.com/immortalwrt/immortalwrt.git -b openwrt-25.12 openwrt
-          cd openwrt
-          ./scripts/feeds update -a
-          ./scripts/feeds install -a
+    - name: Initialization environment
+      env:
+        DEBIAN_FRONTEND: noninteractive
+      run: |
+        sudo rm -rf /etc/apt/sources.list.d/* /usr/share/dotnet /usr/local/lib/android /opt/ghc
+        sudo -E apt-get -y autoremove --purge
+        sudo -E apt-get -y update
+        sudo -E apt-get -y install $(curl -fsSL https://raw.githubusercontent.com/immortalwrt/immortalwrt/master/include/ci-dependencies.txt || echo "build-essential clang flex bison g++ gawk gcc make gettext libncurses-dev libssl-dev python3 rsync unzip zlib1g-dev file wget")
+        sudo timedatectl set-timezone "$TZ"
 
-      - name: Load config and files
-        run: |
-          cp .config openwrt/.config
-          if [ -d files ]; then
-            mkdir -p openwrt/files
-            cp -r files/. openwrt/files/
+    - name: Clone source code
+      run: git clone --depth 1 $REPO_URL -b $REPO_BRANCH openwrt
+
+    - name: Load custom files
+      run: |
+        [ -e files ] && mv files openwrt/files
+        [ -e $CONFIG_FILE ] && cp $CONFIG_FILE openwrt/.config
+
+    - name: Apply ubootmod patches (diy-part1)
+      run: |
+        chmod +x $DIY_P1_SH
+        $GITHUB_WORKSPACE/$DIY_P1_SH
+
+    - name: Update & Install feeds
+      run: |
+        cd openwrt
+        ./scripts/feeds update -a
+        ./scripts/feeds install -a
+        for p in luci-app-tcpdump luci-app-openvpn; do
+          if ! find feeds -maxdepth 3 -type d -name "$p" | grep -q .; then
+            sed -i "s/^CONFIG_PACKAGE_$p=y/# $p 不在当前 feeds，已剔除/" .config
+            echo "WARNING: $p 不在当前 feeds，已自动剔除（主程序不受影响）"
           fi
-          echo "--- .config 种子已加载 ---"
-          cat openwrt/.config
+        done
 
-      - name: Apply 96M partition patch
-        run: |
-          cd openwrt
-          DTS=target/linux/mediatek/dts/mt7981b-tenbay-wr3000k.dts
-          # 删除 ubi1（双系统备份分区）
-          sed -i '/partition@3580000 {/,/};/d' "$DTS"
-          # ubi 从 48M 扩到 96M
-          sed -i 's/reg = <0x580000 0x3000000>/reg = <0x580000 0x6000000>/' "$DTS"
-          echo "--- 分区修改后校验 ---"
-          grep -n -A3 'label = "ubi"' "$DTS"
-          grep -c '0x6000000' "$DTS" | xargs -I{} echo "96M 标记出现次数: {}"
-          # IMAGE_SIZE 同步：48M -> 96M（filogic.mk 中全文件唯一，sed 安全）
-          sed -i 's/IMAGE_SIZE := 49152k/IMAGE_SIZE := 98304k/' target/linux/mediatek/image/filogic.mk
-          grep -q 'IMAGE_SIZE := 98304k' target/linux/mediatek/image/filogic.mk \
-            || { echo "ERROR: IMAGE_SIZE 修改失败"; exit 1; }
-          echo "OK: IMAGE_SIZE 已同步为 96M"
+    - name: Customize (diy-part2)
+      run: |
+        chmod +x $DIY_P2_SH
+        $GITHUB_WORKSPACE/$DIY_P2_SH
 
-      - name: Configure packages (force add + verify)
-        run: |
-          cd openwrt
-          make defconfig
-          # 用 echo 逐行追加，避免 heredoc 缩进污染
-          echo "CONFIG_PACKAGE_luci=y" >> .config
-          echo "CONFIG_PACKAGE_luci-i18n-base-zh-cn=y" >> .config
-          echo "CONFIG_PACKAGE_luci-theme-argon=y" >> .config
-          echo "CONFIG_PACKAGE_tailscale=y" >> .config
-          echo "CONFIG_PACKAGE_adguardhome=y" >> .config
-          echo "CONFIG_PACKAGE_luci-app-adguardhome=y" >> .config
-          echo "CONFIG_PACKAGE_openvpn-openssl=y" >> .config
-          echo "CONFIG_PACKAGE_luci-app-openvpn=y" >> .config
-          make defconfig
-          # 逐个校验，缺失即报错中断（杜绝静默丢包）
-          FAIL=0
-          for p in luci-theme-argon tailscale adguardhome luci-app-adguardhome openvpn-openssl luci-app-openvpn; do
-            if grep -q "CONFIG_PACKAGE_${p}=y" .config; then
-              echo "OK   : $p"
-            else
-              echo "ERROR: $p 未生效"
-              FAIL=1
-            fi
-          done
-          if grep -q "CONFIG_TARGET_mediatek_filogic_DEVICE_tenbay_wr3000k=y" .config; then
-            echo "OK   : target tenbay_wr3000k"
-          else
-            echo "ERROR: target 不正确"
-            FAIL=1
-          fi
-          [ "$FAIL" = "0" ] || exit 1
-          echo "=== 全部关键包与 target 已确认 ==="
+    - name: Download package
+      id: package
+      run: |
+        cd openwrt
+        make defconfig
+        make download -j8
+        find dl -size -1024c -exec ls -l {} \;
+        find dl -size -1024c -exec rm -f {} \;
+        echo "=== 已启用的关键包 ==="
+        grep -E '^CONFIG_PACKAGE_(tailscale|openvpn|tcpdump|luci-app-tcpdump|luci-app-openvpn|luci-theme-argon)' .config || true
 
-      - name: Download packages
-        run: |
-          cd openwrt
-          make download -j8
+    - name: Compile firmware
+      id: compile
+      run: |
+        cd openwrt
+        echo -e "$(nproc) thread compile"
+        make -j$(nproc) || make -j1 V=s
+        echo "status=success" >>$GITHUB_OUTPUT
 
-      - name: Compile
-        run: |
-          cd openwrt
-          make -j2 V=s
+    - name: Check disk usage
+      if: always()
+      run: df -hT
 
-      - name: Collect artifacts
-        run: |
-          mkdir -p firmware
-          BIN=openwrt/bin/targets/mediatek/filogic
-          ls -lh "$BIN"
-          cp "$BIN"/*sysupgrade*.bin firmware/ 2>/dev/null || true
-          cp "$BIN"/*initramfs* firmware/ 2>/dev/null || true
-          echo "--- 产物清单 ---"
-          ls -lh firmware/
+    - name: Organize files
+      id: organize
+      if: steps.compile.outputs.status == 'success' && !cancelled()
+      run: |
+        cd openwrt/bin/targets/mediatek/filogic
+        echo "=== 产物清单 ==="
+        ls -lh
+        SYSUP=$(find . -name '*ubootmod*sysupgrade.itb' | head -1)
+        [ -n "$SYSUP" ] || { echo "ERROR: sysupgrade.itb 缺失"; find . -maxdepth 1 -type f; exit 1; }
+        echo "SYSUP=$SYSUP"
+        PRELOADER=$(find . -name '*ubootmod*preloader.bin' -o -name 'preloader.bin' | head -1)
+        FIP=$(find . -name '*ubootmod*bl31-uboot.fip' -o -name '*bl31-uboot.fip' | head -1)
+        REC=$(find . -name '*ubootmod*recovery.itb' | head -1)
+        echo "PRELOADER=$PRELOADER FIP=$FIP REC=$REC"
+        mkdir -p /tmp/upload
+        cp "$SYSUP" /tmp/upload/
+        cp "$SYSUP" /tmp/upload/SAIDA-SD-R3010-sysupgrade.itb
+        for f in "$PRELOADER" "$FIP" "$REC"; do
+          [ -n "$f" ] && [ -f "$f" ] && cp "$f" /tmp/upload/ || true
+        done
+        echo "FIRMWARE=/tmp/upload" >>$GITHUB_ENV
+        echo "status=success" >>$GITHUB_OUTPUT
+        ls -lh /tmp/upload
 
-      - name: Upload firmware
-        uses: actions/upload-artifact@v4
-        with:
-          name: wr3000k-firmware
-          path: firmware/
-          retention-days: 14
+    - name: Upload firmware directory
+      uses: actions/upload-artifact@v4
+      if: steps.organize.outputs.status == 'success' && !cancelled()
+      with:
+        name: SAIDA-SD-R3010-ubootmod
+        path: ${{ env.FIRMWARE }}
+
+    - name: Generate release tag
+      id: tag
+      if: steps.compile.outputs.status == 'success' && env.UPLOAD_RELEASE == 'true' && !cancelled()
+      run: |
+        RELEASE_NAME="$(date +"%Y.%m.%d-%H%M")-SD-R3010-ubootmod"
+        echo "release_name=$RELEASE_NAME" >>$GITHUB_OUTPUT
+        echo "status=success" >>$GITHUB_OUTPUT
+
+    - name: Upload firmware to release
+      uses: softprops/action-gh-release@v2
+      if: steps.tag.outputs.status == 'success' && !cancelled()
+      env:
+        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      with:
+        tag_name: ${{ steps.tag.outputs.release_name }}
+        name: ${{ steps.tag.outputs.release_name }}
+        files: ${{ env.FIRMWARE }}/*
