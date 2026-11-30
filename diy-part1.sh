@@ -4,10 +4,11 @@
 # diy-part1.sh - 在 ./scripts/feeds update -a 之前执行
 # 工作目录：/workdir/openwrt（由 workflow 的 "cd openwrt" 保证）
 #
-# 本文件职责：把 ImmortalWrt 官方源里【没有】的两个 LuCI 应用注入 package/。
+# 本文件职责：把 ImmortalWrt 官方源里【没有】的 LuCI 应用注入 package/。
 #   - luci-app-openvpn  : 官方 openwrt/luci@openwrt-23.05，提供 .ovpn 上传表单（客户端）
-#   - luci-app-tcpdump  : kenzok8/small-package@main，LuCI 抓包界面
 # 其余软件包（Tailscale / tcpdump / Argon / 中文 / zoneinfo）ImmortalWrt 自带。
+# luci-app-tcpdump 已移除：与新版 LuCI master 不兼容（下载功能依赖已删除的
+# luci.controller.admin.system Lua 控制器），抓包改用命令行 tcpdump。
 #
 # 注意：不要用 src-git 整源引入第三方 feed。模板执行的是 feeds install -a，
 # 整源引入会与 ImmortalWrt 自带 luci/packages 大量重名冲突。这里只取单个包目录。
@@ -56,29 +57,12 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-# 2) luci-app-tcpdump —— LuCI 抓包界面（依赖 +tcpdump，tcpdump 由主仓库提供）
-#    来源：kenzok8/small-package 的 main 分支（该版本同时带 zh-cn / zh_Hans 翻译）
+# 2) （已删除）luci-app-tcpdump —— 原从 kenzok8/small-package 注入。
+#    该应用在新版 LuCI master 下 All-files 下载按钮必然失效（依赖的
+#    luci.controller.admin.system.ltn12_popen 已随 Lua 控制器层被移除），
+#    抓包需求由固件内置的 tcpdump 命令行满足。
 # ---------------------------------------------------------------------------
-rm -rf /tmp/_pkg_sp
-if git clone --depth 1 --filter=blob:none --sparse -b main \
-      https://github.com/kenzok8/small-package.git /tmp/_pkg_sp 2>/dev/null; then
-    (
-      cd /tmp/_pkg_sp || exit 1
-      git sparse-checkout set luci-app-tcpdump || exit 1
-      cp -r luci-app-tcpdump "$ROOT/package/" || exit 1
-    )
-    MK="$ROOT/package/luci-app-tcpdump/Makefile"
-    if [ -f "$MK" ]; then
-        sed -i 's|include \.\./\.\./luci\.mk|include $(TOPDIR)/feeds/luci/luci.mk|' "$MK"
-        echo "OK  : luci-app-tcpdump 已注入"
-        grep -E 'LUCI_DEPENDS|include .*luci.mk' "$MK"
-    else
-        echo "WARN: luci-app-tcpdump 目录拉取异常，跳过"
-    fi
-else
-    echo "WARN: small-package 拉取失败，跳过 luci-app-tcpdump（编译继续，无该界面）"
-fi
 
 echo "===== 本仓库 package/ 下注入的自定义包 ====="
-ls -d "$ROOT"/package/luci-app-openvpn "$ROOT"/package/luci-app-tcpdump 2>/dev/null || true
+ls -d "$ROOT"/package/luci-app-openvpn 2>/dev/null || true
 echo "===== diy-part1.sh DONE ====="
