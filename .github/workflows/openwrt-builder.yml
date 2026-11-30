@@ -77,7 +77,12 @@ jobs:
       run: cd openwrt && ./scripts/feeds update -a
 
     - name: Install feeds
-      run: cd openwrt && ./scripts/feeds install -a
+      run: |
+        cd openwrt
+        ./scripts/feeds install -a
+        # 显式确认中文语言包符号已注册；若 feed 里不存在，这一步会直接报错，
+        # 避免 make defconfig 静默丢弃 .config 里的 zh-cn 行导致固件无中文。
+        ./scripts/feeds install luci-i18n-base-zh-cn
 
     - name: Load custom configuration
       run: |
@@ -95,11 +100,18 @@ jobs:
         echo "===== SELECTED TARGET ====="
         grep -E '^CONFIG_TARGET_mediatek_filogic_DEVICE_.*=y' .config || true
         echo "===== SELECTED KEY PACKAGES ====="
-        grep -E '^CONFIG_PACKAGE_(luci|luci-compat|luci-theme-argon|luci-i18n-base-zh-cn|tailscale|luci-app-tailscale-community|openvpn-openssl|kmod-tun|luci-app-openvpn|tcpdump|luci-app-tcpdump)=' .config || true
+        grep -E '^CONFIG_PACKAGE_(luci|luci-compat|luci-theme-argon|luci-i18n-base-zh-cn|tailscale|luci-app-tailscale-community|openvpn-openssl|kmod-tun|luci-app-openvpn|tcpdump)=' .config || true
+        echo "===== SELECTED CHINESE i18n ====="
+        grep -E '^CONFIG_PACKAGE_luci-i18n-.*zh-cn=y' .config || true
         echo "===== MISSING CHECK (空行表示已全部选中) ====="
-        for p in luci luci-compat luci-theme-argon tailscale luci-app-tailscale-community openvpn-openssl kmod-tun luci-app-openvpn tcpdump luci-app-tcpdump; do
+        for p in luci luci-compat luci-theme-argon luci-i18n-base-zh-cn tailscale luci-app-tailscale-community openvpn-openssl kmod-tun luci-app-openvpn tcpdump; do
           grep -q "^CONFIG_PACKAGE_${p}=y" .config || echo "  MISSING: $p"
         done
+        grep -q '^CONFIG_PACKAGE_luci-i18n-openvpn-zh-cn=y' .config || echo "  MISSING: luci-i18n-openvpn-zh-cn"
+        grep -q '^CONFIG_PACKAGE_luci-i18n-tailscale-community-zh-cn=y' .config || echo "  MISSING: luci-i18n-tailscale-community-zh-cn"
+        # 中文语言包是硬性要求：defconfig 后必须仍在 .config，否则直接终止编译
+        grep -q '^CONFIG_PACKAGE_luci-i18n-base-zh-cn=y' .config || { echo "FATAL: luci-i18n-base-zh-cn 在 defconfig 后丢失（中文界面将缺失），终止编译"; exit 1; }
+        grep -q 'CONFIG_PACKAGE_luci-app-tcpdump' .config && echo "  ERROR: luci-app-tcpdump 不应被选中，请检查 .config"
         make download -j8
         find dl -size -1024c -exec ls -l {} \;
         find dl -size -1024c -exec rm -f {} \;
@@ -111,6 +123,10 @@ jobs:
         echo -e "$(nproc) thread compile"
         make -j$(nproc) || make -j1 || make -j1 V=s
         echo "status=success" >> $GITHUB_OUTPUT
+        # 第三层保险：编译产物中必须存在中文语言包（ImmortalWrt master 用 apk，旧版用 ipk，两者都查）
+        echo "===== zh-cn i18n packages (apk/ipk) ====="
+        find bin \( -name 'luci-i18n-*zh-cn*.apk' -o -name 'luci-i18n-*zh-cn*.ipk' \) | sort
+        find bin \( -name 'luci-i18n-base-zh-cn*.apk' -o -name 'luci-i18n-base-zh-cn*.ipk' \) | grep -q . || { echo "FATAL: 编译产物中无 luci-i18n-base-zh-cn（apk/ipk 均未找到），中文界面将缺失"; exit 1; }
         grep '^CONFIG_TARGET.*DEVICE.*=y' .config | sed -r 's/.*DEVICE_(.*)=y/\1/' > DEVICE_NAME
         [ -s DEVICE_NAME ] && echo "DEVICE_NAME=_$(cat DEVICE_NAME)" >> $GITHUB_ENV
         echo "FILE_DATE=_$(date +"%Y%m%d%H%M")" >> $GITHUB_ENV
