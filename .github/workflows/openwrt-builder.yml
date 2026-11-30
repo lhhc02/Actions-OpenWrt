@@ -112,7 +112,8 @@ jobs:
         # 中文语言包是硬性要求：defconfig 后必须仍在 .config，否则直接终止编译
         grep -q '^CONFIG_PACKAGE_luci-i18n-base-zh-cn=y' .config || { echo "FATAL: luci-i18n-base-zh-cn 在 defconfig 后丢失（中文界面将缺失），终止编译"; exit 1; }
         grep -q 'CONFIG_PACKAGE_luci-app-tcpdump' .config && echo "  ERROR: luci-app-tcpdump 不应被选中，请检查 .config"
-        make download -j8
+        # 并行下载失败（网络/上游哈希变动）是云编译最常见翻车点，加一次串行重试定位具体文件
+        make download -j8 || make download -j1 V=s
         find dl -size -1024c -exec ls -l {} \;
         find dl -size -1024c -exec rm -f {} \;
 
@@ -122,11 +123,12 @@ jobs:
         cd openwrt
         echo -e "$(nproc) thread compile"
         make -j$(nproc) || make -j1 || make -j1 V=s
-        echo "status=success" >> $GITHUB_OUTPUT
         # 第三层保险：编译产物中必须存在中文语言包（ImmortalWrt master 用 apk，旧版用 ipk，两者都查）
         echo "===== zh-cn i18n packages (apk/ipk) ====="
         find bin \( -name 'luci-i18n-*zh-cn*.apk' -o -name 'luci-i18n-*zh-cn*.ipk' \) | sort
         find bin \( -name 'luci-i18n-base-zh-cn*.apk' -o -name 'luci-i18n-base-zh-cn*.ipk' \) | grep -q . || { echo "FATAL: 编译产物中无 luci-i18n-base-zh-cn（apk/ipk 均未找到），中文界面将缺失"; exit 1; }
+        # 注意：status 必须在所有校验通过之后再写入，否则失败也会被标记成功
+        echo "status=success" >> $GITHUB_OUTPUT
         grep '^CONFIG_TARGET.*DEVICE.*=y' .config | sed -r 's/.*DEVICE_(.*)=y/\1/' > DEVICE_NAME
         [ -s DEVICE_NAME ] && echo "DEVICE_NAME=_$(cat DEVICE_NAME)" >> $GITHUB_ENV
         echo "FILE_DATE=_$(date +"%Y%m%d%H%M")" >> $GITHUB_ENV
@@ -144,7 +146,7 @@ jobs:
 
     - name: Organize files
       id: organize
-      if: env.UPLOAD_FIRMWARE == 'true' && !cancelled()
+      if: env.UPLOAD_FIRMWARE == 'true' && !cancelled() && steps.compile.outputs.status == 'success'
       run: |
         cd openwrt/bin/targets/*/*
         rm -rf packages
@@ -160,7 +162,7 @@ jobs:
 
     - name: Generate release tag
       id: tag
-      if: env.UPLOAD_RELEASE == 'true' && !cancelled()
+      if: env.UPLOAD_RELEASE == 'true' && !cancelled() && steps.compile.outputs.status == 'success'
       run: |
         echo "release_tag=$(date +"%Y.%m.%d-%H%M")" >> $GITHUB_OUTPUT
         echo "SAIDA SD-R3010 - OpenWrt by lhhc_02 (ubootmod)" > release.txt
