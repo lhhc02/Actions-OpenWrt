@@ -126,16 +126,16 @@ jobs:
         cd openwrt
         echo -e "$(nproc) thread compile"
         make -j$(nproc) || make -j1 || make -j1 V=s
-        # 第三层保险：包格式必须是 ipk（.config 已写 CONFIG_USE_APK=n），中文语言包必须存在。
-        # 用户习惯 ipk，若上游默认值变动编成 apk，此处直接 FATAL 拦下，避免给出用不惯的固件。
-        echo "===== 包格式自检（应为 ipk，不应出现 apk）====="
+        # 第三层保险：包格式必须是 apk（25.12 官方默认，官方源已 apk 化），中文语言包必须存在。
+        # 若误编成 ipk，opkg update 会因官方源无 Packages.gz 全部 404，此处 FATAL 拦下。
+        echo "===== 包格式自检（应为 apk，不应出现 ipk）====="
         APK_CNT=$(find bin -name '*.apk' | wc -l)
         IPK_CNT=$(find bin -name '*.ipk' | wc -l)
-        echo "  ipk 数量: $IPK_CNT / apk 数量: $APK_CNT"
-        [ "$IPK_CNT" -gt 0 ] && [ "$APK_CNT" -eq 0 ] || { echo "FATAL: 包格式不是纯 ipk（ipk=$IPK_CNT apk=$APK_CNT），检查 CONFIG_USE_APK=n 是否生效"; exit 1; }
-        echo "===== zh-cn i18n packages (ipk) ====="
-        find bin -name 'luci-i18n-*zh-cn*.ipk' | sort
-        find bin -name 'luci-i18n-base-zh-cn*.ipk' | grep -q . || { echo "FATAL: 编译产物中无 luci-i18n-base-zh-cn.ipk，中文界面将缺失"; exit 1; }
+        echo "  apk 数量: $APK_CNT / ipk 数量: $IPK_CNT"
+        [ "$APK_CNT" -gt 0 ] && [ "$IPK_CNT" -eq 0 ] || { echo "FATAL: 包格式不是纯 apk（apk=$APK_CNT ipk=$IPK_CNT），检查 CONFIG_USE_APK 是否被改成 n"; exit 1; }
+        echo "===== zh-cn i18n packages (apk) ====="
+        find bin -name 'luci-i18n-*zh-cn*.apk' | sort
+        find bin -name 'luci-i18n-base-zh-cn*.apk' | grep -q . || { echo "FATAL: 编译产物中无 luci-i18n-base-zh-cn.apk，中文界面将缺失"; exit 1; }
         # 注意：status 必须在所有校验通过之后再写入，否则失败也会被标记成功
         echo "status=success" >> $GITHUB_OUTPUT
         grep '^CONFIG_TARGET.*DEVICE.*=y' .config | sed -r 's/.*DEVICE_(.*)=y/\1/' > DEVICE_NAME
