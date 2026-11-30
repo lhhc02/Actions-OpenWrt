@@ -77,12 +77,7 @@ jobs:
       run: cd openwrt && ./scripts/feeds update -a
 
     - name: Install feeds
-      run: |
-        cd openwrt
-        ./scripts/feeds install -a
-        # 显式确认中文语言包符号已注册；若 feed 里不存在，这一步会直接报错，
-        # 避免 make defconfig 静默丢弃 .config 里的 zh-cn 行导致固件无中文。
-        ./scripts/feeds install luci-i18n-base-zh-cn
+      run: cd openwrt && ./scripts/feeds install -a
 
     - name: Load custom configuration
       run: |
@@ -100,17 +95,19 @@ jobs:
         echo "===== SELECTED TARGET ====="
         grep -E '^CONFIG_TARGET_mediatek_filogic_DEVICE_.*=y' .config || true
         echo "===== SELECTED KEY PACKAGES ====="
-        grep -E '^CONFIG_PACKAGE_(luci|luci-compat|luci-theme-argon|luci-i18n-base-zh-cn|tailscale|luci-app-tailscale-community|openvpn-openssl|kmod-tun|luci-app-openvpn|tcpdump)=' .config || true
-        echo "===== SELECTED CHINESE i18n ====="
-        grep -E '^CONFIG_PACKAGE_luci-i18n-.*zh-cn=y' .config || true
+        grep -E '^CONFIG_PACKAGE_(luci|luci-compat|luci-theme-argon|tailscale|luci-app-tailscale-community|openvpn-openssl|kmod-tun|luci-app-openvpn|tcpdump)=' .config || true
+        echo "===== SELECTED CHINESE LANGUAGE ====="
+        grep -E '^CONFIG_LUCI_LANG_zh_Hans=' .config || true
+        echo "===== SELECTED CHINESE i18n (应为空，HIDDEN 包 defconfig 后不落 .config) ====="
+        grep -E '^CONFIG_PACKAGE_luci-i18n-.*zh-cn=' .config || true
         echo "===== MISSING CHECK (空行表示已全部选中) ====="
-        for p in luci luci-compat luci-theme-argon luci-i18n-base-zh-cn tailscale luci-app-tailscale-community openvpn-openssl kmod-tun luci-app-openvpn tcpdump; do
+        for p in luci luci-compat luci-theme-argon tailscale luci-app-tailscale-community openvpn-openssl kmod-tun luci-app-openvpn tcpdump; do
           grep -q "^CONFIG_PACKAGE_${p}=y" .config || echo "  MISSING: $p"
         done
-        grep -q '^CONFIG_PACKAGE_luci-i18n-openvpn-zh-cn=y' .config || echo "  MISSING: luci-i18n-openvpn-zh-cn"
-        grep -q '^CONFIG_PACKAGE_luci-i18n-tailscale-community-zh-cn=y' .config || echo "  MISSING: luci-i18n-tailscale-community-zh-cn"
-        # 中文语言包是硬性要求：defconfig 后必须仍在 .config，否则直接终止编译
-        grep -q '^CONFIG_PACKAGE_luci-i18n-base-zh-cn=y' .config || { echo "FATAL: luci-i18n-base-zh-cn 在 defconfig 后丢失（中文界面将缺失），终止编译"; exit 1; }
+        # 中文是硬性要求：必须选中 luci-base 的 LUCI_LANG_zh_Hans 语言符号。
+        # 它才会带动所有 luci-i18n-*-zh-cn HIDDEN 包进固件。
+        # （之前误用 luci-i18n-base-zh-cn 是 HIDDEN 包，defconfig 后必然消失，导致误判）
+        grep -q '^CONFIG_LUCI_LANG_zh_Hans=y' .config || { echo "FATAL: LUCI_LANG_zh_Hans 在 defconfig 后丢失（中文界面将缺失），终止编译"; exit 1; }
         grep -q 'CONFIG_PACKAGE_luci-app-tcpdump' .config && echo "  ERROR: luci-app-tcpdump 不应被选中，请检查 .config"
         # 并行下载失败（网络/上游哈希变动）是云编译最常见翻车点，加一次串行重试定位具体文件
         make download -j8 || make download -j1 V=s
