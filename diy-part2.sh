@@ -236,5 +236,5 @@ grep -E 'KERNEL_PATCHVER' target/linux/mediatek/Makefile || true
 echo "[内置 GPHY 驱动开关]（编译期 defconfig 之后再看 .config 更准）："
 grep -rn 'MEDIATEK_GE_PHY' target/linux/mediatek/ 2>/dev/null | head -5 || true
 echo "[注入的第三方包]："
-ls -d package/luci-app-openvpn package/luci-app-tcpdump 2>/dev/null || true
+ls -d package/luci-app-openvpn 2>/dev/null || true
 echo "===== diy-part2.sh DONE ====="
