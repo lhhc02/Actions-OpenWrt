@@ -101,13 +101,13 @@ jobs:
         echo "===== SELECTED TARGET ====="
         grep -E '^CONFIG_TARGET_mediatek_filogic_DEVICE_.*=y' .config || true
         echo "===== SELECTED KEY PACKAGES ====="
-        grep -E '^CONFIG_PACKAGE_(luci|luci-compat|luci-theme-argon|tailscale|luci-app-tailscale-community|openvpn-openssl|kmod-tun|luci-app-openvpn|tcpdump)=' .config || true
+        grep -E '^CONFIG_PACKAGE_(luci|luci-compat|luci-theme-argon|tailscale|luci-app-tailscale-community|openvpn-openssl|kmod-tun|luci-app-openvpn|tcpdump|luci-app-ddns|luci-app-frpc|luci-app-upnp|luci-app-ttyd|luci-app-wol|luci-app-snmpd|zram-swap)=' .config || true
         echo "===== SELECTED CHINESE LANGUAGE ====="
         grep -E '^CONFIG_LUCI_LANG_zh_Hans=' .config || true
         echo "===== SELECTED CHINESE i18n (应为空，HIDDEN 包 defconfig 后不落 .config) ====="
         grep -E '^CONFIG_PACKAGE_luci-i18n-.*zh-cn=' .config || true
         echo "===== MISSING CHECK (空行表示已全部选中) ====="
-        for p in luci luci-compat luci-theme-argon tailscale luci-app-tailscale-community openvpn-openssl kmod-tun luci-app-openvpn tcpdump; do
+        for p in luci luci-compat luci-theme-argon tailscale luci-app-tailscale-community openvpn-openssl kmod-tun luci-app-openvpn tcpdump luci-app-ddns luci-app-frpc luci-app-upnp luci-app-ttyd luci-app-wol luci-app-snmpd zram-swap; do
           grep -q "^CONFIG_PACKAGE_${p}=y" .config || echo "  MISSING: $p"
         done
         # 中文是硬性要求：必须选中 luci-base 的 LUCI_LANG_zh_Hans 语言符号。
