@@ -1,18 +1,3 @@
-#
-# SAIDA SD-R3010 (Tenbay WR3000K v2) - ImmortalWrt 云编译工作流
-# 基于 P3TERX/Actions-OpenWrt 模板改造，改动点见仓库根目录 README-使用说明.md
-#
-# 关键改造：
-#   1. REPO_URL / REPO_BRANCH 切到 immortalwrt/immortalwrt @ openwrt-25.12 (6.12 LTS 内核)
-#      —— 回退稳定内核：master(6.18) 的 mtk_soc_eth 在本机双 GMAC 方案下 TX watchdog 刷屏；
-#         25.12 为 LTS 分支，同样含 MT7981 内置 GPHY（patches/117-complete-mt7981b-dtsi），
-#         已逐项核对 diy-part2.sh 的全部 DTS/文件锚点在 25.12 上均匹配，WAN 方案完整保留。
-#   2. 不放 feeds.conf.default，使用 ImmortalWrt 自带 feeds（25.12 的 feeds 指向各自 openwrt-25.12 分支）
-#   3. 补 permissions（Release / 删除 workflow runs 需要写权限）
-#   4. actions/* 升级到 v4/v2，避免已停用的 artifact v3 报错
-#   5. 去掉 ubuntu-22.04 上不一定存在的 python2.7
-#   6. make defconfig 后打印实际选中的软件包，便于核对
-#
 name: Build SAIDA SD-R3010 (ImmortalWrt)
 
 on:
