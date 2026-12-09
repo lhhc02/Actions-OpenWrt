@@ -1,15 +1,3 @@
-#!/bin/sh
-# SAIDA SD-R3010 - OpenWrt by lhhc_02
-# 首次启动默认配置：/etc/uci-defaults/*.sh 执行成功后会自动删除
-# 由 workflow 的 files/ 目录注入；diy-part2.sh 会强制 chmod +x
-#
-# 需求对照：
-#   1) 登录横幅      SAIDA SD-R3010 - OpenWrt by lhhc_02
-#   2) 版本描述      SAIDA SD-R3010 - OpenWrt by lhhc_02 (ubootmod)
-#   3) 主机名/时区   SD-R3010 / CST-8 / Asia/Shanghai
-#   4) LuCI 主题     Argon + 中文
-#   5) WiFi          双频开放 SSID：SD-R3010-2.4G / SD-R3010-5G
-
 # ---- 1) 登录横幅（不带 ubootmod 后缀）----
 cat > /etc/banner <<'EOF'
 SAIDA SD-R3010 - OpenWrt by lhhc_02
