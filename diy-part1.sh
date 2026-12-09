@@ -1,23 +1,3 @@
-#!/bin/bash
-#
-# https://github.com/P3TERX/Actions-OpenWrt
-# diy-part1.sh - 在 ./scripts/feeds update -a 之前执行
-# 工作目录：/workdir/openwrt（由 workflow 的 "cd openwrt" 保证）
-#
-# 本文件职责：把 ImmortalWrt 官方源里【没有】的 LuCI 应用注入 package/。
-#   - luci-app-openvpn  : 官方 openwrt/luci@openwrt-23.05，提供 .ovpn 上传表单（客户端）
-# 其余软件包（Tailscale / tcpdump / Argon / 中文 / zoneinfo）ImmortalWrt 自带。
-# luci-app-tcpdump 已移除：与新版 LuCI master 不兼容（下载功能依赖已删除的
-# luci.controller.admin.system Lua 控制器），抓包改用命令行 tcpdump。
-#
-# 注意：不要用 src-git 整源引入第三方 feed。模板执行的是 feeds install -a，
-# 整源引入会与 ImmortalWrt 自带 luci/packages 大量重名冲突。这里只取单个包目录。
-#
-# 注意：模板原本会 echo 'src-git helloworld ...' >> feeds.conf.default，
-# 那是 Lean 系专用源，与 ImmortalWrt 不兼容，本文件【不添加】。
-# 也【不要】在仓库根目录放 feeds.conf.default —— 直接沿用 ImmortalWrt 自带 feeds。
-#
-
 ROOT="$PWD"
 echo "===== diy-part1.sh START (cwd=$ROOT) ====="
 
