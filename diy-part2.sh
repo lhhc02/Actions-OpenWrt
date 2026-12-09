@@ -1,20 +1,3 @@
-#!/bin/bash
-#
-# https://github.com/P3TERX/Actions-OpenWrt
-# diy-part2.sh - 在 feeds install -a 之后、make defconfig 之前执行
-# 工作目录：/workdir/openwrt
-#
-# 本文件把《SAIDA SD-R3010 编译方案》第 4 节的源码改动全部自动化：
-#   4.1 生成 mt7981b-tenbay-wr3000k-ubootmod.dts（双 GMAC WAN + 单 UBI 大分区 + 署名）
-#   4.2 filogic.mk 追加 Device/tenbay_wr3000k-ubootmod
-#   4.3 02_network 新增 saida,sd-r3010 的 wan=eth1 case
-#   4.7 确保 files/etc/uci-defaults 可执行
-# 结束后打印自检信息；关键校验不通过会直接让 workflow 失败（避免编出错固件）。
-#
-# 关键顺序：workflow 先把本仓库 .config 移到 openwrt/.config，再执行本脚本，
-# 最后才 make defconfig。因此设备符号在 defconfig 时已经存在，不会被丢弃。
-#
-
 echo "===== diy-part2.sh START ====="
 
 python3 - <<'PYEOF'
